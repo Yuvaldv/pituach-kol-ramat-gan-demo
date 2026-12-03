@@ -133,13 +133,14 @@
 
   const rise = (els, delay = 0, stagger = 0.1) => M.animate(els, { transform: ["translateY(105%)", "translateY(0%)"] }, { duration: 1.1, ease, delay: M.stagger(stagger, { startDelay: delay }) });
 
-  /* ---------- HERO: beams sweep in and focus on the singer ---------- */
+  /* ---------- HERO: stage lights up on the singer, camera glare drifts with scroll ---------- */
   const stage = $("[data-stage]");
   const img = $("[data-stage-img]");
-  const beams = $$(".beam", stage);
+  const flare = $("[data-flare]", stage);
   const FOCUS = { x: 0.505, y: 0.56 }; // singer position within the photo
-  const S = { op: 0, spread: 1, lum: 0.1, zoom: 1.2, sr: 0, wash: 0 };
-  let targets = [], offsets = [], fxPct = 50, fyPct = 55, pointer = { x: 0, y: 0 }, heroOn = true;
+  const S = { fo: 0, sweep: 1, lum: 0.1, zoom: 1.2, sr: 0, wash: 0 };
+  let pointer = { x: 0, y: 0 }, heroOn = true, scrollP = 0;
+  const L = { x: 96, y: 8 }; // smoothed light-source position (0-100 of the frame)
 
   function measure() {
     const W = stage.clientWidth, H = stage.clientHeight;
@@ -147,14 +148,8 @@
     const sc = Math.max(W / iw, H / ih);
     const fx = (W - iw * sc) / 2 + FOCUS.x * iw * sc;
     const fy = (H - ih * sc) / 2 + FOCUS.y * ih * sc;
-    fxPct = (fx / W) * 100; fyPct = (fy / H) * 100;
-    stage.style.setProperty("--fx", fxPct + "%");
-    stage.style.setProperty("--fy", fyPct + "%");
-    targets = beams.map((b) => {
-      const ox = (parseFloat(b.style.getPropertyValue("--x")) / 100) * W, oy = -0.08 * H;
-      return (-Math.atan2(fx - ox, fy - oy) * 180) / Math.PI;
-    });
-    offsets = beams.map((_, i) => (i % 2 ? 1 : -1) * (40 + i * 6));
+    stage.style.setProperty("--fx", (fx / W) * 100 + "%");
+    stage.style.setProperty("--fy", (fy / H) * 100 + "%");
   }
   measure();
   img.complete ? measure() : img.addEventListener("load", measure);
@@ -165,12 +160,18 @@
   function render(t) {
     if (!heroOn) return;
     const s = t / 1000;
-    beams.forEach((b, i) => {
-      const sway = Math.sin(s * (0.6 + i * 0.13) + i) * 3 * (1 - S.spread);
-      const rot = targets[i] + offsets[i] * S.spread + sway - pointer.x * 6;
-      b.style.setProperty("--rot", rot.toFixed(2) + "deg");
-      b.style.setProperty("--op", (S.op * (0.85 + 0.15 * Math.sin(s * 2 + i))).toFixed(3));
-    });
+    // scroll drives the source across the lens: top-right → down-left, ghosts swing through the centre
+    const q = Math.min(1, scrollP * 1.5);
+    const e = q * q * (3 - 2 * q);
+    const tx = 78 - e * 62 + Math.sin(s * 0.23) * 3.5 + pointer.x * 10 + S.sweep * 30;
+    const ty = 17 + e * 30 + Math.sin(s * 0.31 + 1) * 2.5 + pointer.y * 6 - S.sweep * 14;
+    L.x += (tx - L.x) * 0.08; L.y += (ty - L.y) * 0.08;
+    const near = Math.max(0, 1 - Math.hypot(L.x - 50, (L.y - 50) * 1.2) / 55); // brighter when looking into the light
+    const flicker = 0.94 + 0.06 * Math.sin(s * 6.1) * Math.sin(s * 2.7);
+    flare.style.setProperty("--lx", L.x.toFixed(2));
+    flare.style.setProperty("--ly", L.y.toFixed(2));
+    flare.style.setProperty("--fo", (S.fo * flicker * (0.85 + near * 0.3)).toFixed(3));
+    flare.style.setProperty("--gi", (0.55 + near * 0.6).toFixed(3));
     img.style.setProperty("--lum", S.lum.toFixed(3));
     img.style.setProperty("--zoom", S.zoom.toFixed(4));
     img.style.translate = `${(-pointer.x * 14).toFixed(1)}px ${(-pointer.y * 10).toFixed(1)}px`;
@@ -186,9 +187,9 @@
   setTimeout(async () => {
     await M.animate(loader, { opacity: [1, 0] }, { duration: 0.6, ease });
     loader.remove();
-    // 1. lights come on, sweeping in from wide angles
-    tween("op", 0.62, { duration: 1.2, ease });
-    tween("spread", 0, { duration: 2.2, ease: [0.16, 1, 0.3, 1] });
+    // 1. the glare blooms in and slides into frame
+    tween("fo", 1, { duration: 1.6, ease });
+    tween("sweep", 0, { duration: 2.6, ease: [0.16, 1, 0.3, 1] });
     // 2. focus: spotlight opens on the singer, stage brightens
     tween("sr", 70, { duration: 2.4, delay: 1.0, ease: [0.65, 0, 0.35, 1] });
     tween("lum", 0.92, { duration: 2.6, delay: 1.0, ease });
@@ -199,8 +200,8 @@
     M.animate($$("[data-hero-in]"), { opacity: [0, 1], transform: ["translateY(20px)", "translateY(0px)"] }, { duration: 1, ease, delay: M.stagger(0.12, { startDelay: 2.0 }) });
   }, 1100);
 
-  // scroll: lights dim and stage drifts as you leave the hero
-  M.scroll((p) => { stage.style.opacity = 1 - p * 0.6; stage.style.transform = `translateY(${p * 18}%)`; }, { target: $("[data-hero]"), offset: ["start start", "end start"] });
+  // scroll: glare sweeps across the lens, stage dims and drifts as you leave the hero
+  M.scroll((p) => { scrollP = p; stage.style.opacity = 1 - p * 0.6; stage.style.transform = `translateY(${p * 18}%)`; }, { target: $("[data-hero]"), offset: ["start start", "end start"] });
 
   /* ---------- reveals ---------- */
   $$("[data-reveal]").forEach((el) => {
